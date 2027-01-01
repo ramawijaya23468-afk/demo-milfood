@@ -1,16 +1,14 @@
-// Segitiga Terbang: tampilan, suara, dan input (C++17 + raylib).
-// Aturan permainannya ada di permainan.hpp.
+// Segitiga Terbang 3D: tampilan, suara, dan input (C++17 + raylib).
+// Aturan permainannya ada di permainan.hpp, model 3D-nya di model.hpp.
+#include "model.hpp"
 #include "permainan.hpp"
-#include "raylib.h"
 
 #include <deque>
 #include <string>
 
-const Color ORANYE{255, 112, 67, 255};
-const Color MERAH{216, 67, 42, 255};
-const Color KUNING{255, 214, 64, 255};
+constexpr int LEBAR = 960;
+constexpr int TINGGI = 540;
 const Color BIRU_TUA{24, 62, 112, 255};
-const Color BIRU_PERISAI{90, 220, 255, 255};
 
 enum class Layar { Menu, Main, Jeda, Kalah };
 
@@ -18,10 +16,21 @@ float acak(float min, float maks) {
     return min + (maks - min) * GetRandomValue(0, 10000) / 10000.0f;
 }
 
-Vector2 vek(Titik t) { return {t.x, t.y}; }
+Vector3 vek(Titik t) { return {t.x, t.y, t.z}; }
 
-void teksTengah(const std::string& teks, int y, int ukuran, Color warna) {
-    DrawText(teks.c_str(), (LEBAR - MeasureText(teks.c_str(), ukuran)) / 2, y, ukuran, warna);
+Matrix letak(Vector3 p, float skala = 1, Vector3 putaran = {0, 0, 0}) {
+    return MatrixMultiply(MatrixMultiply(MatrixScale(skala, skala, skala), MatrixRotateXYZ(putaran)),
+                          MatrixTranslate(p.x, p.y, p.z));
+}
+
+void teks(const std::string& isi, int x, int y, int ukuran, Color warna) {
+    const int geser = std::max(1, ukuran / 14);  // bayangan supaya terbaca di atas awan
+    DrawText(isi.c_str(), x + geser, y + geser, ukuran, Fade(BIRU_TUA, 0.6f * warna.a / 255.0f));
+    DrawText(isi.c_str(), x, y, ukuran, warna);
+}
+
+void teksTengah(const std::string& isi, int y, int ukuran, Color warna) {
+    teks(isi, (LEBAR - MeasureText(isi.c_str(), ukuran)) / 2, y, ukuran, warna);
 }
 
 // ---------- Suara (dibuat lewat kode, tanpa file audio) ----------
@@ -69,178 +78,147 @@ struct Suara {
     }
 };
 
-// ---------- Latar langit ----------
+// ---------- Langit ----------
 
-void gambarAwan(Vector2 p, float skala, Color terang, Color bayangan) {
-    struct Bulatan { float x, y, r; };
-    static const Bulatan bentuk[] = {
-        {-75, 12, 26}, {-40, -4, 38}, {5, -20, 50}, {50, -2, 38}, {82, 14, 24}};
-    for (const auto& b : bentuk)
-        DrawCircleV({p.x + b.x * skala, p.y + (b.y + 9) * skala}, b.r * skala, bayangan);
-    for (const auto& b : bentuk)
-        DrawCircleV({p.x + b.x * skala, p.y + b.y * skala}, b.r * skala * 0.95f, terang);
-}
-
-void gambarLautanAwan(float geser, float dasar, float radius, Color warna) {
-    const float jarak = radius * 1.1f;
-    const int awal = static_cast<int>(std::floor(geser / jarak)) - 2;
-    const int jumlah = static_cast<int>(LEBAR / jarak) + 5;
-    for (int i = awal; i < awal + jumlah; ++i) {
-        const float r = radius * (1.0f + 0.25f * std::sin(i * 2.4f));
-        DrawCircleV({i * jarak - geser, dasar + 12 * std::sin(i * 1.7f)}, r, warna);
-    }
-    DrawRectangle(0, static_cast<int>(dasar), LEBAR, TINGGI, warna);
-}
-
-struct Latar {
-    struct Awan { float x, y, skala; };
-    std::vector<Awan> awan;
+struct Langit {
+    std::vector<Vector3> awan;
     float jarak = 0;
 
-    Latar() {
-        for (int i = 0; i < 6; ++i)
-            awan.push_back({i * 190.0f + acak(-50, 50), acak(50, 380), acak(0.35f, 0.6f)});
+    // Awan hias selalu di luar jalur terbang, jadi tidak tertukar dengan rintangan.
+    static Vector3 awanAcak(float z) {
+        const float sisi = acak(0, 1) < 0.5f ? -1.0f : 1.0f;
+        return {sisi * acak(19, 60), acak(-3, 20), z};
     }
 
-    void update(float dt, float tingkat) {
-        jarak += dt * tingkat;
+    Langit() {
+        for (int i = 0; i < 26; ++i) awan.push_back(awanAcak(-i * 9.0f));
+    }
+
+    void update(float maju) {
+        jarak = std::fmod(jarak + maju, PANJANG_LAUTAN);
         for (auto& a : awan) {
-            a.x -= 70 * a.skala * tingkat * dt;
-            if (a.x < -130 * a.skala) { a.x = LEBAR + 130 * a.skala; a.y = acak(50, 380); }
+            a.z += maju;
+            if (a.z > 15) a = awanAcak(-220);
         }
     }
 
-    void gambar() const {
-        DrawRectangleGradientV(0, 0, LEBAR, TINGGI, Color{45, 125, 210, 255}, Color{190, 228, 250, 255});
-        DrawCircleGradient(800, 115, 150, Color{255, 244, 190, 170}, Color{255, 244, 190, 0});
-        DrawCircle(800, 115, 42, Color{255, 236, 150, 255});
-        // Awan latar dibuat pucat supaya tidak tertukar dengan awan petir.
-        for (const auto& a : awan)
-            gambarAwan({a.x, a.y}, a.skala, Color{205, 231, 250, 255}, Color{178, 215, 243, 255});
-        gambarLautanAwan(jarak * 60, 512, 40, Color{214, 232, 248, 255});
+    void gambar(Galeri& g, Vector3 kamera) const {
+        g.gambarLangit(kamera);
+        for (int i = -5; i < 1; ++i) g.gambar(g.lautan, letak({0, -12, i * PANJANG_LAUTAN + jarak}), {Color{218, 232, 250, 255}});
+        for (size_t i = 0; i < awan.size(); ++i)
+            g.gambar(g.awan, letak(awan[i], 1.5f + (i % 4) * 0.5f, {0, i * 1.3f, 0}));
     }
-
-    void gambarDepan() const { gambarLautanAwan(jarak * 150, 535, 34, WHITE); }
 };
 
 // ---------- Objek permainan ----------
 
-void gambarSegitiga(Vector2 pusat, float sudut, float skala) {
-    auto putar = [&](float x, float y) -> Vector2 {
-        x *= skala; y *= skala;
-        return {pusat.x + x * std::cos(sudut) - y * std::sin(sudut),
-                pusat.y + x * std::sin(sudut) + y * std::cos(sudut)};
-    };
-    const Vector2 hidung = putar(52, 0), atas = putar(-36, -36), bawah = putar(-36, 36), tengah = putar(-36, 0);
-    DrawTriangle(hidung, atas, tengah, ORANYE);
-    DrawTriangle(hidung, tengah, bawah, MERAH);
+void gambarPerisai(Galeri& g, Vector3 p, float r, float pudar = 0) {
+    g.gambar(g.bola, letak(p, r), {BIRU_PERISAI, 0, pudar, true});
 }
 
-void gambarBintang(Vector2 p, float r, float putaran, Color warna) {
-    for (int i = 0; i < 5; ++i) {
-        const float a = putaran + i * 2 * PI / 5 - PI / 2;
-        const Vector2 ujung{p.x + r * std::cos(a), p.y + r * std::sin(a)};
-        const Vector2 kiri{p.x + r * 0.5f * std::cos(a - PI / 5), p.y + r * 0.5f * std::sin(a - PI / 5)};
-        const Vector2 kanan{p.x + r * 0.5f * std::cos(a + PI / 5), p.y + r * 0.5f * std::sin(a + PI / 5)};
-        DrawTriangle(ujung, kiri, p, warna);
-        DrawTriangle(ujung, p, kanan, warna);
-    }
+void gambarBurung(Galeri& g, Vector3 p, float fase, float skala, float pudar = 0) {
+    const float kepak = 0.65f * std::sin(fase * 11);
+    const Vector3 badan{p.x, p.y - 0.15f * std::sin(fase * 11) * skala, p.z};
+    g.gambar(g.burung, letak(badan, skala), {WHITE, 0, pudar});
+    g.gambar(g.sayapKiri, letak(badan, skala, {0, 0, -kepak}), {WHITE, 0, pudar});
+    g.gambar(g.sayapKanan, letak(badan, skala, {0, 0, kepak}), {WHITE, 0, pudar});
 }
 
-void gambarBurung(Vector2 p, float fase) {
-    const Color badan{52, 48, 74, 255}, sayap{84, 78, 116, 255};
-    const float kepak = 20 * std::sin(fase * 14);
-    DrawEllipse(static_cast<int>(p.x), static_cast<int>(p.y), 20, 10, badan);
-    DrawCircleV({p.x - 17, p.y - 5}, 9, badan);
-    DrawTriangle({p.x - 24, p.y - 8}, {p.x - 36, p.y - 3}, {p.x - 24, p.y - 1}, KUNING);
-    DrawTriangle({p.x + 15, p.y}, {p.x + 32, p.y + 7}, {p.x + 32, p.y - 7}, badan);
-    DrawCircleV({p.x - 20, p.y - 7}, 2.5f, WHITE);
-    // Urutan titik dibalik saat sayap turun, karena raylib hanya menggambar satu sisi.
-    const Vector2 a{p.x - 8, p.y - 2}, b{p.x + 12, p.y - 2}, ujung{p.x + 8, p.y - 2 - kepak};
-    if (kepak > 0) DrawTriangle(a, b, ujung, sayap);
-    else DrawTriangle(a, ujung, b, sayap);
+void gambarAwanPetir(Galeri& g, Vector3 p, float fase, float skala, float pudar = 0) {
+    const bool kilat = std::fmod(fase, 0.9f) < 0.2f;
+    g.gambar(g.awanPetir, letak(p, skala), {kilat ? Color{255, 255, 255, 255} : Color{205, 205, 215, 255},
+                                          kilat ? 0.5f : 0.0f, pudar});
+    g.gambar(g.petir, letak(p, skala), {kilat ? Color{255, 250, 190, 255} : KUNING, 1, pudar});
 }
 
-void gambarAwanPetir(Vector2 p, float fase) {
-    const bool kilat = std::fmod(fase, 0.9f) < 0.25f;
-    const Color petir = kilat ? Color{255, 246, 170, 255} : KUNING;
-    DrawLineEx({p.x + 4, p.y + 12}, {p.x - 8, p.y + 32}, 6, petir);
-    DrawLineEx({p.x - 9, p.y + 30}, {p.x + 8, p.y + 30}, 5, petir);
-    DrawLineEx({p.x + 7, p.y + 29}, {p.x - 4, p.y + 50}, 5, petir);
-    gambarAwan(p, 0.62f, kilat ? Color{112, 118, 142, 255} : Color{82, 88, 112, 255}, Color{52, 56, 78, 255});
+void gambarBintang(Galeri& g, Vector3 p, float fase, float skala, float pudar = 0) {
+    g.gambar(g.bintang, letak(p, skala, {0, fase * 2.5f, 0}), {WHITE, 0.35f, pudar});
 }
 
-void gambarPerisai(Vector2 p, float r) {
-    DrawCircleV(p, r, Fade(BIRU_PERISAI, 0.25f));
-    DrawRing(p, r - 3, r, 0, 360, 40, BIRU_PERISAI);
-}
-
-void gambarObjek(const Objek& o) {
-    const Vector2 p = vek(o.pos);
+void gambarObjek(Galeri& g, const Objek& o) {
+    const Vector3 p = vek(o.pos);
+    // Yang sudah lewat memudar supaya tidak menutupi pandangan.
+    const float pudar = std::clamp((o.pos.z - 1) / 4, 0.0f, 1.0f);
     switch (o.jenis) {
-        case Jenis::Bintang:
-            gambarBintang(p, 18, 0.25f * std::sin(o.fase * 3), Color{214, 140, 20, 255});
-            gambarBintang(p, 14, 0.25f * std::sin(o.fase * 3), KUNING);
-            break;
+        case Jenis::Bintang: gambarBintang(g, p, o.fase, 1, pudar); break;
+        case Jenis::Burung: gambarBurung(g, p, o.fase, 1, pudar); break;
+        case Jenis::AwanPetir: gambarAwanPetir(g, p, o.fase, 1, pudar); break;
         case Jenis::Perisai:
-            gambarPerisai(p, 21 + 2 * std::sin(o.fase * 5));
-            DrawPoly(p, 6, 10, 30, WHITE);
+            g.gambar(g.permata, letak(p, 1, {0, o.fase * 2, 0.3f}), {WHITE, 0.3f, pudar});
+            g.gambar(g.cincin, letak(p, 1, {0, o.fase, 0}), {BIRU_PERISAI, 0.5f, pudar});
             break;
-        case Jenis::Burung: gambarBurung(p, o.fase); break;
-        case Jenis::AwanPetir: gambarAwanPetir(p, o.fase); break;
     }
 }
 
 // ---------- Efek ----------
 
-struct Partikel { Vector2 pos, laju; float sisa, umur; Color warna; };
-struct TeksMelayang { Vector2 pos; float sisa; std::string teks; };
+struct Partikel { Vector3 pos, laju; float sisa, umur; Color warna; };
+struct TeksMelayang { Vector3 pos; float sisa; std::string isi; };
 
 struct Efek {
     std::vector<Partikel> partikel;
-    std::vector<TeksMelayang> teks;
-    std::deque<Vector2> jejak;
+    std::vector<TeksMelayang> melayang;
+    std::deque<Vector3> jejak[2];  // satu untuk tiap ujung sayap
     float guncang = 0;
 
     void ledak(Titik p, int jumlah, float kuat, Color warna) {
         for (int i = 0; i < jumlah; ++i) {
-            const float a = acak(0, 2 * PI), v = acak(0.3f, 1) * kuat, umur = acak(0.3f, 0.7f);
-            partikel.push_back({vek(p), {v * std::cos(a), v * std::sin(a)}, umur, umur, warna});
+            const Vector3 arah = Vector3Normalize({acak(-1, 1), acak(-1, 1), acak(-1, 1)});
+            const float umur = acak(0.3f, 0.8f);
+            partikel.push_back({vek(p), Vector3Scale(arah, acak(0.3f, 1) * kuat), umur, umur, warna});
         }
     }
 
-    void update(float dt) {
+    void update(float dt, float maju) {
         guncang = std::max(0.0f, guncang - dt);
         for (auto& p : partikel) {
-            p.pos.x += p.laju.x * dt;
-            p.pos.y += p.laju.y * dt;
+            p.pos = Vector3Add(p.pos, Vector3Scale(p.laju, dt));
             p.sisa -= dt;
         }
-        for (auto& t : teks) { t.pos.y -= 50 * dt; t.sisa -= dt; }
+        for (auto& t : melayang) { t.pos.y += 2 * dt; t.sisa -= dt; }
+        for (auto& j : jejak) {
+            for (auto& p : j) p.z += maju * 0.5f;
+            while (!j.empty() && j.back().z > 7) j.pop_back();
+        }
         partikel.erase(std::remove_if(partikel.begin(), partikel.end(),
                                       [](const Partikel& p) { return p.sisa <= 0; }), partikel.end());
-        teks.erase(std::remove_if(teks.begin(), teks.end(),
-                                  [](const TeksMelayang& t) { return t.sisa <= 0; }), teks.end());
+        melayang.erase(std::remove_if(melayang.begin(), melayang.end(),
+                                      [](const TeksMelayang& t) { return t.sisa <= 0; }), melayang.end());
     }
 
-    void tambahJejak(Titik p, float dt) {
-        for (auto& j : jejak) j.x -= 300 * dt;
-        jejak.push_front({p.x - 20, p.y});
-        if (jejak.size() > 40) jejak.pop_back();
+    void tambahJejak(const Matrix& pemain) {
+        jejak[0].push_front(Vector3Transform({-1.15f, -0.4f, 0.9f}, pemain));
+        jejak[1].push_front(Vector3Transform({1.15f, -0.4f, 0.9f}, pemain));
+    }
+
+    void gambarPartikel(Galeri& g) const {
+        for (const auto& p : partikel)
+            g.gambar(g.serpihan, letak(p.pos, 0.28f * p.sisa / p.umur + 0.04f, {p.sisa * 9, p.sisa * 7, 0}),
+                     {p.warna, 0.4f});
     }
 
     void gambarJejak() const {
-        for (size_t i = 1; i < jejak.size(); ++i) {
-            const float sisa = 1.0f - static_cast<float>(i) / jejak.size();
-            DrawLineEx(jejak[i - 1], jejak[i], 2 + 9 * sisa, Fade(Color{255, 183, 120, 255}, 0.75f * sisa));
+        rlDisableBackfaceCulling();
+        rlDisableDepthMask();
+        for (const auto& j : jejak) {
+            for (size_t i = 1; i < j.size(); ++i) {
+                const Vector3 a = j[i - 1], b = j[i];
+                const float sisa = std::clamp(1 - a.z / 7, 0.0f, 1.0f), w = 0.13f * sisa;
+                const Color c = Fade(Color{255, 190, 130, 255}, 0.7f * sisa);
+                DrawTriangle3D({a.x - w, a.y, a.z}, {b.x - w, b.y, b.z}, {b.x + w, b.y, b.z}, c);
+                DrawTriangle3D({a.x - w, a.y, a.z}, {b.x + w, b.y, b.z}, {a.x + w, a.y, a.z}, c);
+            }
         }
+        rlDrawRenderBatchActive();
+        rlEnableDepthMask();
+        rlEnableBackfaceCulling();
     }
 
-    void gambar() const {
-        for (const auto& p : partikel) DrawCircleV(p.pos, 5 * p.sisa / p.umur + 1, p.warna);
-        for (const auto& t : teks)
-            DrawText(t.teks.c_str(), static_cast<int>(t.pos.x), static_cast<int>(t.pos.y), 22,
-                     Fade(BIRU_TUA, std::min(1.0f, t.sisa * 2)));
+    void gambarTeks(const Camera3D& kamera) const {
+        for (const auto& t : melayang) {
+            const Vector2 p = GetWorldToScreen(t.pos, kamera);
+            teks(t.isi, static_cast<int>(p.x), static_cast<int>(p.y), 24, Fade(KUNING, std::min(1.0f, t.sisa * 2)));
+        }
     }
 };
 
@@ -267,22 +245,37 @@ Kendali bacaKendali() {
     Kendali k;
     if (IsKeyDown(KEY_RIGHT) || IsKeyDown(KEY_D)) k.x += 1;
     if (IsKeyDown(KEY_LEFT) || IsKeyDown(KEY_A)) k.x -= 1;
-    if (IsKeyDown(KEY_DOWN) || IsKeyDown(KEY_S)) k.y += 1;
-    if (IsKeyDown(KEY_UP) || IsKeyDown(KEY_W)) k.y -= 1;
+    if (IsKeyDown(KEY_DOWN) || IsKeyDown(KEY_S)) k.y -= 1;
+    if (IsKeyDown(KEY_UP) || IsKeyDown(KEY_W)) k.y += 1;
     return k;
 }
 
-void gambarHUD(const Permainan& g, int terbaik) {
-    DrawText(TextFormat("%d", g.skor()), 24, 18, 40, WHITE);
-    DrawText(TextFormat("Terbaik %d", std::max(terbaik, g.skor())), 26, 60, 20, WHITE);
-    if (g.kombo() > 1) DrawText(TextFormat("Kombo x%d", g.kombo()), 26, 86, 24, KUNING);
-    const char* level = TextFormat("Level %d", g.level());
-    DrawText(level, (LEBAR - MeasureText(level, 24)) / 2, 22, 24, WHITE);
+// Kamera datar untuk ikon 3D di atas antarmuka: 1 satuan = 1 piksel layar.
+// Ikonnya dekat sekali dengan kamera, jadi selalu tampil di depan dunia 3D.
+void mulaiIkon(Galeri& g) {
+    Camera3D k{};
+    k.position = {0, 0, 50};
+    k.up = {0, 1, 0};
+    k.fovy = TINGGI;
+    k.projection = CAMERA_ORTHOGRAPHIC;
+    BeginMode3D(k);
+    g.aturKamera(k, false);
+}
+
+Vector3 diLayar(float x, float y) { return {x - LEBAR / 2.0f, TINGGI / 2.0f - y, 0}; }
+
+void gambarHUD(Galeri& g, const Permainan& game, int terbaik, float waktu) {
+    teks(TextFormat("%d", game.skor()), 24, 18, 40, WHITE);
+    teks(TextFormat("Terbaik %d", std::max(terbaik, game.skor())), 26, 60, 20, WHITE);
+    if (game.kombo() > 1) teks(TextFormat("Kombo x%d", game.kombo()), 26, 86, 24, KUNING);
+    teksTengah(TextFormat("Level %d", game.level()), 22, 24, WHITE);
+    mulaiIkon(g);
     for (int i = 0; i < Permainan::NYAWA_AWAL; ++i) {
-        const Vector2 p{LEBAR - 130.0f + i * 42, 34};
-        if (i < g.nyawa) gambarSegitiga(p, -PI / 2, 0.36f);
-        else DrawCircleV(p, 5, Fade(WHITE, 0.5f));
+        const Vector3 p = diLayar(LEBAR - 130.0f + i * 44, 36);
+        if (i < game.nyawa) g.gambar(g.segitiga, letak(p, 12, {PI / 2, waktu * 1.5f, 0}), {WHITE, 0.3f});
+        else g.gambar(g.bola, letak(p, 4), {WHITE, 1});
     }
+    EndMode3D();
 }
 
 void gambarPanel(int y, int tinggi) {
@@ -290,37 +283,54 @@ void gambarPanel(int y, int tinggi) {
                          0.1f, 10, Fade(BIRU_TUA, 0.85f));
 }
 
-void gambarMenu(float waktu, int terbaik) {
-    teksTengah("SEGITIGA TERBANG", 62, 60, WHITE);
-    gambarSegitiga({LEBAR / 2.0f, 172 + 8 * std::sin(waktu * 2)}, 0.15f * std::cos(waktu * 2), 0.9f);
+void gambarMenu(Galeri& g, float waktu, int terbaik) {
+    teksTengah("SEGITIGA TERBANG 3D", 40, 60, WHITE);
+    if (terbaik > 0) teksTengah(TextFormat("Skor terbaik: %d", terbaik), 106, 20, WHITE);
 
-    gambarPanel(232, 200);
-    gambarBintang({250, 268}, 15, 0, KUNING);
-    DrawText("Kumpulkan, 5 beruntun menaikkan kombo", 290, 258, 20, WHITE);
-    gambarPerisai({250, 311}, 15);
-    DrawText("Perisai, menahan satu tabrakan", 290, 301, 20, WHITE);
-    gambarAwan({250, 352}, 0.24f, Color{150, 156, 180, 255}, Color{104, 110, 136, 255});
-    DrawText("Hindari awan petir dan burung", 290, 344, 20, WHITE);
-    teksTengah("Panah / WASD: terbang     P: jeda", 394, 20, KUNING);
+    gambarPanel(262, 180);
+    DrawText("Kumpulkan, 5 bintang menaikkan kombo", 290, 282, 20, WHITE);
+    DrawText("Perisai, menahan satu tabrakan", 290, 322, 20, WHITE);
+    DrawText("Hindari awan petir dan burung", 290, 362, 20, WHITE);
+    teksTengah("Panah / WASD: terbang     P: jeda", 406, 20, KUNING);
+    if (std::fmod(waktu, 1.2f) < 0.8f) {
+        const char* ajakan = "Tekan SPASI untuk mulai";
+        DrawText(ajakan, (LEBAR - MeasureText(ajakan, 28)) / 2, 462, 28, BIRU_TUA);
+    }
 
-    if (std::fmod(waktu, 1.2f) < 0.8f) teksTengah("Tekan SPASI untuk mulai", 446, 28, BIRU_TUA);
-    if (terbaik > 0) teksTengah(TextFormat("Skor terbaik: %d", terbaik), 130, 20, WHITE);
+    mulaiIkon(g);
+    gambarBintang(g, diLayar(250, 292), waktu, 18);
+    g.gambar(g.permata, letak(diLayar(250, 331), 13, {0, waktu * 2, 0.3f}), {WHITE, 0.3f});
+    g.gambar(g.cincin, letak(diLayar(250, 331), 13, {0, waktu, 0}), {BIRU_PERISAI, 0.5f});
+    gambarAwanPetir(g, diLayar(250, 370), waktu, 8);
+    EndMode3D();
+}
+
+Matrix letakPemain(const Permainan& game) {
+    // Hidung mengikuti arah terbang dan badan miring saat berbelok.
+    return letak(vek(game.pemain), 1, {game.laju.y * 0.035f, -game.laju.x * 0.03f, -game.laju.x * 0.055f});
 }
 
 int main() {
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT);
-    InitWindow(LEBAR, TINGGI, "Segitiga Terbang");
+    InitWindow(LEBAR, TINGGI, "Segitiga Terbang 3D");
     SetTargetFPS(60);
 
     Suara suara;
     suara.muat();
-    Latar latar;
+    rlSetClipPlanes(0.1, 600);
+    Galeri galeri;
+    galeri.muat();
+    Langit langit;
     Efek efek;
     Permainan game(1);
     Layar layar = Layar::Menu;
     int terbaik = bacaSkor();
     bool rekorBaru = false;
     float waktuLayar = 0;  // detik sejak layar sekarang dibuka
+    float waktuTotal = 0;
+    Camera3D kamera{};
+    kamera.up = {0, 1, 0};
+    kamera.projection = CAMERA_PERSPECTIVE;
 
     auto pindah = [&](Layar l) { layar = l; waktuLayar = 0; };
     auto mulai = [&] {
@@ -333,51 +343,52 @@ int main() {
     while (!WindowShouldClose()) {
         const float dt = std::min(GetFrameTime(), 0.05f);
         waktuLayar += dt;
+        waktuTotal += dt;
         const bool tombolMulai = IsKeyPressed(KEY_SPACE) || IsKeyPressed(KEY_ENTER);
         const bool tombolJeda = IsKeyPressed(KEY_P);
 
         switch (layar) {
             case Layar::Menu:
-                latar.update(dt, 1);
+                langit.update(20 * dt);
                 if (tombolMulai) mulai();
                 break;
             case Layar::Jeda:
                 if (tombolJeda || tombolMulai) pindah(Layar::Main);
                 break;
             case Layar::Kalah:
-                latar.update(dt, 0.4f);
-                efek.update(dt);
+                langit.update(10 * dt);
+                efek.update(dt, 10 * dt);
                 // Tunggu sebentar supaya layar skor tidak terlewat tanpa sengaja.
                 if (tombolMulai && waktuLayar > 0.6f) mulai();
                 break;
             case Layar::Main:
                 if (tombolJeda || !IsWindowFocused()) { pindah(Layar::Jeda); break; }
                 game.update(dt, bacaKendali());
-                latar.update(dt, game.tingkat());
-                efek.update(dt);
-                efek.tambahJejak(game.pemain, dt);
+                langit.update(game.kecepatanMaju() * dt);
+                efek.update(dt, game.kecepatanMaju() * dt);
+                efek.tambahJejak(letakPemain(game));
                 for (const auto& p : game.peristiwa) {
                     switch (p.jenis) {
                         case Kejadian::AmbilBintang:
-                            efek.ledak(p.pos, 8, 160, KUNING);
-                            efek.teks.push_back({vek(p.pos), 0.8f, "+" + std::to_string(p.poin)});
+                            efek.ledak(p.pos, 10, 7, KUNING);
+                            efek.melayang.push_back({vek(p.pos), 0.8f, "+" + std::to_string(p.poin)});
                             suara.putar(suara.bintang, 1 + 0.12f * (game.kombo() - 1));
                             break;
                         case Kejadian::AmbilPerisai:
-                            efek.ledak(p.pos, 14, 200, BIRU_PERISAI);
+                            efek.ledak(p.pos, 16, 9, BIRU_PERISAI);
                             suara.putar(suara.perisai);
                             break;
                         case Kejadian::PerisaiPecah:
-                            efek.ledak(p.pos, 24, 300, BIRU_PERISAI);
+                            efek.ledak(p.pos, 30, 13, BIRU_PERISAI);
                             suara.putar(suara.pecah);
                             break;
                         case Kejadian::Tertabrak:
-                            efek.ledak(p.pos, 24, 300, ORANYE);
+                            efek.ledak(p.pos, 30, 13, ORANYE);
                             efek.guncang = 0.35f;
                             suara.putar(suara.tabrak);
                             break;
                         case Kejadian::Kalah:
-                            efek.ledak(p.pos, 60, 420, ORANYE);
+                            efek.ledak(p.pos, 70, 18, ORANYE);
                             efek.guncang = 0.5f;
                             suara.putar(suara.kalah);
                             if (game.skor() > terbaik) {
@@ -392,29 +403,41 @@ int main() {
                 break;
         }
 
+        // Kamera mengikuti dari belakang, sedikit tertinggal dari gerakan pemain.
+        const Titik ikut = layar == Layar::Menu ? Titik{} : game.pemain;
+        kamera.position = {ikut.x * 0.8f, ikut.y * 0.75f + 2.6f, 9};
+        kamera.target = {ikut.x * 0.85f, ikut.y * 0.8f + 0.6f, -12};
+        kamera.fovy = 55 + (layar == Layar::Menu ? 0 : 10 * (game.tingkat() - 1));
+        if (efek.guncang > 0 && layar != Layar::Jeda) {
+            kamera.position.x += acak(-1, 1) * efek.guncang;
+            kamera.position.y += acak(-1, 1) * efek.guncang;
+        }
+
         BeginDrawing();
-        latar.gambar();
+        ClearBackground(CAKRAWALA);
+        BeginMode3D(kamera);
+        galeri.aturKamera(kamera, true);
+        langit.gambar(galeri, kamera.position);
         if (layar == Layar::Menu) {
-            latar.gambarDepan();
-            gambarMenu(waktuLayar, terbaik);
+            const Vector3 p{0, 2.75f + 0.1f * std::sin(waktuTotal * 2), 1.5f};
+            galeri.gambar(galeri.segitiga, letak(p, 0.62f, {0.25f, waktuTotal, 0.15f * std::sin(waktuTotal * 1.3f)}));
         } else {
-            Camera2D kamera{};
-            kamera.zoom = 1;
-            if (efek.guncang > 0 && layar != Layar::Jeda)
-                kamera.offset = {acak(-14, 14) * efek.guncang, acak(-14, 14) * efek.guncang};
-            BeginMode2D(kamera);
-            for (const auto& o : game.objek) gambarObjek(o);
-            // Berkedip selama kebal.
+            for (const auto& o : game.objek) gambarObjek(galeri, o);
+            efek.gambarPartikel(galeri);
             if (!game.kalah()) {
                 efek.gambarJejak();
-                if (std::fmod(game.kebal, 0.2f) < 0.12f)
-                    gambarSegitiga(vek(game.pemain), std::atan2(game.laju.y, 520.0f), 0.7f);
-                if (game.perisai) gambarPerisai(vek(game.pemain), 46);
+                // Berkedip selama kebal.
+                if (std::fmod(game.kebal, 0.2f) < 0.12f) galeri.gambar(galeri.segitiga, letakPemain(game));
+                if (game.perisai) gambarPerisai(galeri, vek(game.pemain), 2);
             }
-            efek.gambar();
-            EndMode2D();
-            latar.gambarDepan();
-            gambarHUD(game, terbaik);
+        }
+        EndMode3D();
+
+        if (layar == Layar::Menu) {
+            gambarMenu(galeri, waktuTotal, terbaik);
+        } else {
+            efek.gambarTeks(kamera);
+            gambarHUD(galeri, game, terbaik, waktuTotal);
 
             if (layar == Layar::Jeda) {
                 gambarPanel(190, 140);
@@ -433,5 +456,6 @@ int main() {
     }
 
     suara.tutup();
+    galeri.tutup();
     CloseWindow();
 }

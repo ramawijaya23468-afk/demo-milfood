@@ -9,24 +9,25 @@ static int gagal = 0;
 
 constexpr float DT = 1 / 60.0f;
 
-// Bot sederhana: menghindar ke jalur dengan rintangan terjauh.
+// Bot sederhana: menuju titik yang paling jauh dari rintangan yang datang.
 Kendali bot(const Permainan& g) {
-    float terbaik = -1e9f, tujuan = g.pemain.y;
-    for (float y = 50; y <= 440; y += 15) {
-        float nilai = -std::fabs(y - g.pemain.y) * 0.1f;
-        for (const auto& o : g.objek) {
-            if (o.jenis != Jenis::Burung && o.jenis != Jenis::AwanPetir) continue;
-            const float dx = o.pos.x - g.pemain.x;
-            if (dx < -80 || dx > 420) continue;
-            const float dekat = 95 - std::fabs(o.pos.y - y);
-            if (dekat > 0) nilai -= dekat * (500 - std::fabs(dx)) / 100;
+    float terbaik = -1e9f, tx = 0, ty = 0;
+    for (float x = -8.5f; x <= 8.5f; x += 1) {
+        for (float y = -3.5f; y <= 5; y += 1) {
+            float nilai = -0.1f * std::hypot(x - g.pemain.x, y - g.pemain.y);
+            for (const auto& o : g.objek) {
+                if (o.jenis != Jenis::Burung && o.jenis != Jenis::AwanPetir) continue;
+                if (o.pos.z < -50 || o.pos.z > 2) continue;
+                const float jarak = std::hypot((o.pos.x - x) / 4, (o.pos.y - y) / 2.8f);
+                if (jarak < 1) nilai -= (1 - jarak) * (60 + o.pos.z);
+            }
+            if (nilai > terbaik) { terbaik = nilai; tx = x; ty = y; }
         }
-        if (nilai > terbaik) { terbaik = nilai; tujuan = y; }
     }
-    return {0, std::clamp((tujuan - g.pemain.y) / 20, -1.0f, 1.0f)};
+    return {std::clamp(tx - g.pemain.x, -1.0f, 1.0f), std::clamp(ty - g.pemain.y, -1.0f, 1.0f)};
 }
 
-float main_(unsigned benih, bool pakaiBot) {
+float lamaBertahan(unsigned benih, bool pakaiBot) {
     Permainan g(benih);
     while (!g.kalah() && g.waktu < 180) {
         g.update(DT, pakaiBot ? bot(g) : Kendali{});
@@ -40,7 +41,7 @@ int main() {
     {   // bintang menambah skor, dan kombo naik setelah 5 bintang
         Permainan g(1);
         for (int i = 0; i < 5; ++i) {
-            g.tambah(Jenis::Bintang, g.pemain.x, g.pemain.y);
+            g.tambah(Jenis::Bintang, g.pemain);
             g.update(DT, {});
         }
         PASTIKAN(g.kombo() == 2);
@@ -48,10 +49,10 @@ int main() {
     }
     {   // perisai menahan satu tabrakan, lalu kebal sebentar
         Permainan g(1);
-        g.tambah(Jenis::Perisai, g.pemain.x, g.pemain.y);
+        g.tambah(Jenis::Perisai, g.pemain);
         g.update(DT, {});
         PASTIKAN(g.perisai);
-        g.tambah(Jenis::AwanPetir, g.pemain.x, g.pemain.y);
+        g.tambah(Jenis::AwanPetir, g.pemain);
         g.update(DT, {});
         PASTIKAN(!g.perisai && g.nyawa == 3 && g.kebal > 0);
         g.update(DT, {});
@@ -64,7 +65,7 @@ int main() {
             PASTIKAN(g.nyawa == i);
             g.kebal = 0;
             g.objek.clear();
-            g.tambah(Jenis::AwanPetir, g.pemain.x, g.pemain.y);
+            g.tambah(Jenis::AwanPetir, g.pemain);
             g.update(DT, {});
             PASTIKAN(g.kombo() == 1);
         }
@@ -73,17 +74,28 @@ int main() {
         g.update(DT, {});
         PASTIKAN(g.waktu == t);
     }
+    {   // objek tercepat tidak menembus pemain walau FPS rendah
+        Permainan g(3);
+        g.waktu = 90;
+        g.tambah(Jenis::Burung, {0, 0, -20});
+        for (int i = 0; i < 10 && g.nyawa == 3; ++i) {
+            g.objek[0].xDasar = g.pemain.x;
+            g.objek[0].fase = 0;
+            g.update(0.05f, {});
+        }
+        PASTIKAN(g.nyawa == 2);
+    }
     for (Kendali k : {Kendali{1, 1}, Kendali{-1, -1}}) {  // tidak bisa keluar layar
         Permainan g(2);
         for (int i = 0; i < 300; ++i) g.update(DT, k);
-        PASTIKAN(g.pemain.x >= 40 && g.pemain.x <= LEBAR - 50);
-        PASTIKAN(g.pemain.y >= Permainan::BATAS_ATAS && g.pemain.y <= Permainan::BATAS_BAWAH);
+        PASTIKAN(std::fabs(g.pemain.x) <= Permainan::BATAS_X);
+        PASTIKAN(g.pemain.y >= Permainan::BATAS_BAWAH && g.pemain.y <= Permainan::BATAS_ATAS);
     }
 
     // Keseimbangan: diam harus kalah, menghindar harus bisa bertahan jauh lebih lama.
     float diam = 0, hindar = 0;
     constexpr int N = 40;
-    for (int i = 0; i < N; ++i) { diam += main_(i, false) / N; hindar += main_(i, true) / N; }
+    for (int i = 0; i < N; ++i) { diam += lamaBertahan(i, false) / N; hindar += lamaBertahan(i, true) / N; }
     std::printf("rata-rata bertahan: diam %.0f dtk, bot %.0f dtk (maks 180)\n", diam, hindar);
     PASTIKAN(diam < 60);
     PASTIKAN(hindar > 2 * diam);

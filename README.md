@@ -1,10 +1,10 @@
-# Segitiga Terbang
+# Segitiga Terbang 3D
 
-Game terbang di atas langit: kendalikan segitiga, kumpulkan bintang, dan hindari awan petir serta burung. Dibuat dengan C++17 dan [raylib](https://www.raylib.com/).
+Game 3D terbang di atas langit: kendalikan segitiga, kumpulkan bintang, dan hindari awan petir serta burung. Dibuat dengan C++17 dan [raylib](https://www.raylib.com/).
 
 ## Cara menjalankan
 
-Butuh compiler C++, CMake 3.16+, dan internet saat build pertama (raylib diunduh otomatis).
+Butuh kartu grafis dengan OpenGL 3.3, compiler C++, CMake 3.16+, dan internet saat build pertama (raylib diunduh otomatis).
 
 ```bash
 cmake -S . -B build
@@ -40,5 +40,6 @@ sudo apt install build-essential cmake libgl1-mesa-dev libx11-dev libxrandr-dev 
 ## Kode
 
 - `permainan.hpp`: aturan permainan, tanpa grafis
-- `main.cpp`: gambar, suara, dan input
+- `model.hpp`: model 3D dan shader, semuanya dibuat lewat kode
+- `main.cpp`: kamera, tampilan, suara, dan input
 - `tes.cpp`: tes otomatis, jalankan dengan `ctest --test-dir build -C Release`
