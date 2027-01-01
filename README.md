@@ -1,6 +1,6 @@
 # Segitiga Terbang
 
-Animasi segitiga terbang di atas langit, dibuat dengan C++17 dan [raylib](https://www.raylib.com/).
+Game terbang di atas langit: kendalikan segitiga, kumpulkan bintang, dan hindari awan petir serta burung. Dibuat dengan C++17 dan [raylib](https://www.raylib.com/).
 
 ## Cara menjalankan
 
@@ -24,5 +24,21 @@ sudo apt install build-essential cmake libgl1-mesa-dev libx11-dev libxrandr-dev 
 
 ## Kontrol
 
-- `Spasi`: jeda / lanjut
+- Panah atau `WASD`: terbang
+- `Spasi` / `Enter`: mulai, main lagi
+- `P`: jeda / lanjut (otomatis jeda saat jendela tidak aktif)
 - `Esc`: keluar
+
+## Aturan
+
+- Kamu punya 3 nyawa. Menabrak awan petir atau burung mengurangi satu nyawa dan menghapus kombo.
+- Bintang bernilai 10 poin dikali kombo. Kombo naik tiap 5 bintang yang diambil tanpa tertabrak, maksimal x5.
+- Perisai menahan satu tabrakan.
+- Bertahan hidup memberi 2 poin per detik. Kecepatan terus naik sampai detik ke-90.
+- Skor terbaik disimpan di `skor_tertinggi.txt` di sebelah file programnya.
+
+## Kode
+
+- `permainan.hpp`: aturan permainan, tanpa grafis
+- `main.cpp`: gambar, suara, dan input
+- `tes.cpp`: tes otomatis, jalankan dengan `ctest --test-dir build -C Release`

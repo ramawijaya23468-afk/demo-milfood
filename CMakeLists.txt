@@ -16,3 +16,7 @@ FetchContent_MakeAvailable(raylib)
 
 add_executable(segitiga_terbang main.cpp)
 target_link_libraries(segitiga_terbang PRIVATE raylib)
+
+enable_testing()
+add_executable(tes_permainan tes.cpp)
+add_test(NAME tes_permainan COMMAND tes_permainan)
